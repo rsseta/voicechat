@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html>
+<body>
+<button onclick="start()">Bağlan</button>
+
+<script>
+async function start() {
+    const pc = new RTCPeerConnection()
+
+    // Mikrofonu al
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
+    stream.getTracks().forEach(track => pc.addTrack(track, stream))
+
+    // Server'dan ses almak için
+    pc.ontrack = (event) => {
+        const audio = document.createElement("audio")
+        audio.srcObject = event.streams[0]
+        audio.autoplay = true
+        document.body.appendChild(audio)
+    }
+
+    // Offer oluştur
+    const offer = await pc.createOffer()
+    await pc.setLocalDescription(offer)
+
+    // Python server'a gönder
+    const response = await fetch("http://BILGISAYAR_IP:8080/offer", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            sdp: pc.localDescription.sdp,
+            type: pc.localDescription.type
+        })
+    })
+
+    const answer = await response.json()
+    await pc.setRemoteDescription(answer)
+}
+</script>
+</body>
+</html>
