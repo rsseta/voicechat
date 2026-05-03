@@ -1,41 +1,74 @@
 <!DOCTYPE html>
 <html>
 <body>
-<button onclick="start()">Bağlan</button>
+<button onclick="start()">Başlat</button>
+<input type="range" id="volume" name="volume" min="0" max="100" value="50">
 
 <script>
-async function start() {
-    const pc = new RTCPeerConnection()
+let pc = new RTCPeerConnection({
+    iceServers: [
+        { urls: "stun:stun.l.google.com:19302" }
+    ]
+})
 
-    // Mikrofonu al
-    const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-    stream.getTracks().forEach(track => pc.addTrack(track, stream))
+let ws = new WebSocket("wss://document-wool-payee.ngrok-free.dev/ws")
 
-    // Server'dan ses almak için
-    pc.ontrack = (event) => {
-        const audio = document.createElement("audio")
-        audio.srcObject = event.streams[0]
-        audio.autoplay = true
-        document.body.appendChild(audio)
+let localStream = null
+
+ws.onmessage = async (msg) => {
+    const data = JSON.parse(msg.data)
+
+    // Offer geldiyse answer üret
+    if (data.type === "offer") {
+        await pc.setRemoteDescription(data)
+
+        const answer = await pc.createAnswer()
+        await pc.setLocalDescription(answer)
+
+        ws.send(JSON.stringify(pc.localDescription))
     }
 
-    // Offer oluştur
+    // Answer geldiyse bağlan
+    if (data.type === "answer") {
+        await pc.setRemoteDescription(data)
+    }
+
+    // ICE
+    if (data.candidate) {
+        try {
+            await pc.addIceCandidate(data.candidate)
+        } catch (e) {}
+    }
+}
+
+pc.onicecandidate = (e) => {
+    if (e.candidate) {
+        ws.send(JSON.stringify({ candidate: e.candidate }))
+    }
+}
+
+pc.ontrack = (e) => {
+    const audio = document.createElement("audio")
+    audio.autoplay = true
+    audio.srcObject = e.streams[0]
+    document.body.appendChild(audio)
+}
+
+async function start() {
+    localStream = await navigator.mediaDevices.getUserMedia({ audio: true })
+
+    localStream.getTracks().forEach(track => pc.addTrack(track, localStream))
+
     const offer = await pc.createOffer()
     await pc.setLocalDescription(offer)
 
-    // Python server'a gönder
-    const response = await fetch("http://BILGISAYAR_IP:8080/offer", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-            sdp: pc.localDescription.sdp,
-            type: pc.localDescription.type
-        })
-    })
-
-    const answer = await response.json()
-    await pc.setRemoteDescription(answer)
+    ws.send(JSON.stringify(pc.localDescription))
 }
+
+document.getElementById("volume").addEventListener("input", (e) => {
+    const volume = e.target.value / 100
+    audio.volume = volume;
+})
 </script>
 </body>
 </html>
